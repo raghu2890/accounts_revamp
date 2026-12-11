@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /signin
+Disallow: /forgot-password
+
+Sitemap: https://accounts.afbex.com/sitemap.xml
