@@ -9,6 +9,7 @@ import {
   Briefcase,
   Package,
   Calculator,
+  ChevronDown,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 
@@ -114,55 +115,30 @@ function IncomeExpenseBars() {
   );
 }
 
-// Aging buckets (15 / 30 / 60 / 90 days) for open documents, by days past due or days since the document date.
-const AGING_BUCKETS = [
+// Overdue aging: overdue documents grouped by days past their due date.
+const OVERDUE_BUCKETS = [
   { label: '1–15 days', min: 1, max: 15 },
   { label: '16–30 days', min: 16, max: 30 },
   { label: '31–60 days', min: 31, max: 60 },
   { label: '61–90 days', min: 61, max: 90 },
-  { label: '90+ days', min: 91, max: Infinity },
+  { label: 'Over 90 days', min: 91, max: Infinity },
 ];
-function buildAging(docs, balanceKey, basis) {
+
+function buildOverdueAging(docs, balanceKey) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const sums = AGING_BUCKETS.map(() => 0);
-  docs.forEach((d) => {
-    const bal = Number(d[balanceKey] || 0);
-    const ref = basis === 'date' ? d.date : d.dueDate;
-    if (!bal || !ref) return;
-    const days = Math.floor((today - new Date(`${ref}T00:00:00`)) / 86400000);
-    const i = AGING_BUCKETS.findIndex((b) => days >= b.min && days <= b.max);
-    if (i >= 0) sums[i] += bal;
+  const buckets = OVERDUE_BUCKETS.map((b) => ({ ...b, amount: 0, count: 0 }));
+  docs.forEach((doc) => {
+    const balance = Number(doc[balanceKey] || 0);
+    if (doc.status !== 'Overdue' || balance <= 0 || !doc.dueDate) return;
+    const days = Math.max(1, Math.floor((today - new Date(`${doc.dueDate}T00:00:00`)) / 86400000));
+    const bucket = buckets.find((b) => days >= b.min && days <= b.max);
+    if (bucket) {
+      bucket.amount += balance;
+      bucket.count += 1;
+    }
   });
-  return AGING_BUCKETS.map((b, i) => ({ label: b.label, amount: sums[i] }));
-}
-
-function AgingSelect({ value, onChange, label }) {
-  return (
-    <select
-      aria-label={label}
-      className="form-input"
-      style={{ width: 170, padding: '5px 10px', backgroundColor: '#FFFFFF', marginLeft: 'auto', marginRight: 16 }}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <option value="due">Aging by due date</option>
-      <option value="date">Aging by document date</option>
-    </select>
-  );
-}
-
-function AgingRow({ buckets, formatMoney }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', borderTop: '1px solid #F0F2F5', marginTop: 12, paddingTop: 12 }}>
-      {buckets.map((b, i) => (
-        <div key={b.label} style={{ borderLeft: i ? '1px solid #F0F2F5' : 'none', paddingLeft: i ? 12 : 0 }}>
-          <div style={{ fontSize: 12, color: '#595959', fontWeight: 600 }}>{b.label}</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: b.amount ? '#262626' : '#8C8C8C' }}>{formatMoney(b.amount)}</div>
-        </div>
-      ))}
-    </div>
-  );
+  return buckets;
 }
 
 export default function DashboardPage() {
@@ -187,23 +163,20 @@ export default function DashboardPage() {
   } = useAppState();
 
   const [fiscalPeriod, setFiscalPeriod] = useState('Current fiscal year');
-  const [receivableAgingBasis, setReceivableAgingBasis] = useState('due');
-  const [payableAgingBasis, setPayableAgingBasis] = useState('due');
+  const [showReceivableAging, setShowReceivableAging] = useState(false);
 
   const receivableTotal = companyInvoices.reduce((s, inv) => s + Number(inv.balance || 0), 0);
   const receivableOverdue = companyInvoices
     .filter((i) => i.status === 'Overdue')
     .reduce((s, inv) => s + Number(inv.balance || 0), 0);
   const receivableCurrent = Math.max(0, receivableTotal - receivableOverdue);
+  const receivableAging = buildOverdueAging(companyInvoices, 'balance');
 
   const payableTotal = companyBills.reduce((s, b) => s + Number(b.balanceDue || 0), 0);
   const payableOverdue = companyBills
     .filter((b) => b.status === 'Overdue')
     .reduce((s, b) => s + Number(b.balanceDue || 0), 0);
   const payableCurrent = Math.max(0, payableTotal - payableOverdue);
-
-  const receivableAging = buildAging(companyInvoices, 'balance', receivableAgingBasis);
-  const payableAging = buildAging(companyBills, 'balanceDue', payableAgingBasis);
 
   const totalSales = companyInvoices.reduce((s, i) => s + Number(i.amount || 0), 0);
   const totalOutputTax = companyInvoices.reduce((s, i) => s + Number(i.taxAmount || 0), 0);
@@ -390,7 +363,6 @@ export default function DashboardPage() {
             }}
           >
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#262626' }}>Total Receivable</h2>
-            <AgingSelect value={receivableAgingBasis} onChange={setReceivableAgingBasis} label="Receivable aging basis" />
             <Link
               to="/invoices/create"
               style={{
@@ -438,11 +410,49 @@ export default function DashboardPage() {
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#262626' }}>{formatMoney(receivableCurrent)}</div>
               </div>
               <div style={{ borderLeft: '1px solid #F0F2F5', paddingLeft: 16 }}>
-                <div style={{ fontSize: 12.5, color: '#FF4D4F', fontWeight: 600 }}>Overdue</div>
+                <button
+                  type="button"
+                  onClick={() => setShowReceivableAging((v) => !v)}
+                  aria-expanded={showReceivableAging}
+                  aria-controls="receivable-overdue-aging"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: 0,
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                    color: '#FF4D4F',
+                    fontWeight: 600,
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  Overdue
+                  <ChevronDown
+                    size={15}
+                    style={{ transition: 'transform 0.15s', transform: showReceivableAging ? 'rotate(180deg)' : 'none' }}
+                  />
+                </button>
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#262626' }}>{formatMoney(receivableOverdue)}</div>
+                {showReceivableAging && (
+                  <div id="receivable-overdue-aging" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {receivableAging.map((b) => (
+                      <div
+                        key={b.label}
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 13 }}
+                      >
+                        <span style={{ color: '#595959' }}>{b.label}</span>
+                        <span style={{ fontWeight: 700, color: b.amount > 0 ? '#262626' : '#8C8C8C' }}>
+                          {formatMoney(b.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
-            <AgingRow buckets={receivableAging} formatMoney={formatMoney} />
           </div>
         </div>
 
@@ -458,7 +468,6 @@ export default function DashboardPage() {
             }}
           >
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#262626' }}>Total Payable</h2>
-            <AgingSelect value={payableAgingBasis} onChange={setPayableAgingBasis} label="Payable aging basis" />
             <Link
               to="/bills/create"
               style={{
@@ -510,7 +519,6 @@ export default function DashboardPage() {
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#262626' }}>{formatMoney(payableOverdue)}</div>
               </div>
             </div>
-            <AgingRow buckets={payableAging} formatMoney={formatMoney} />
           </div>
         </div>
       </div>
