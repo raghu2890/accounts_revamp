@@ -114,6 +114,57 @@ function IncomeExpenseBars() {
   );
 }
 
+// Aging buckets (15 / 30 / 60 / 90 days) for open documents, by days past due or days since the document date.
+const AGING_BUCKETS = [
+  { label: '1–15 days', min: 1, max: 15 },
+  { label: '16–30 days', min: 16, max: 30 },
+  { label: '31–60 days', min: 31, max: 60 },
+  { label: '61–90 days', min: 61, max: 90 },
+  { label: '90+ days', min: 91, max: Infinity },
+];
+function buildAging(docs, balanceKey, basis) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const sums = AGING_BUCKETS.map(() => 0);
+  docs.forEach((d) => {
+    const bal = Number(d[balanceKey] || 0);
+    const ref = basis === 'date' ? d.date : d.dueDate;
+    if (!bal || !ref) return;
+    const days = Math.floor((today - new Date(`${ref}T00:00:00`)) / 86400000);
+    const i = AGING_BUCKETS.findIndex((b) => days >= b.min && days <= b.max);
+    if (i >= 0) sums[i] += bal;
+  });
+  return AGING_BUCKETS.map((b, i) => ({ label: b.label, amount: sums[i] }));
+}
+
+function AgingSelect({ value, onChange, label }) {
+  return (
+    <select
+      aria-label={label}
+      className="form-input"
+      style={{ width: 170, padding: '5px 10px', backgroundColor: '#FFFFFF', marginLeft: 'auto', marginRight: 16 }}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="due">Aging by due date</option>
+      <option value="date">Aging by document date</option>
+    </select>
+  );
+}
+
+function AgingRow({ buckets, formatMoney }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', borderTop: '1px solid #F0F2F5', marginTop: 12, paddingTop: 12 }}>
+      {buckets.map((b, i) => (
+        <div key={b.label} style={{ borderLeft: i ? '1px solid #F0F2F5' : 'none', paddingLeft: i ? 12 : 0 }}>
+          <div style={{ fontSize: 12, color: '#595959', fontWeight: 600 }}>{b.label}</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: b.amount ? '#262626' : '#8C8C8C' }}>{formatMoney(b.amount)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const {
     planId,
@@ -136,6 +187,8 @@ export default function DashboardPage() {
   } = useAppState();
 
   const [fiscalPeriod, setFiscalPeriod] = useState('Current fiscal year');
+  const [receivableAgingBasis, setReceivableAgingBasis] = useState('due');
+  const [payableAgingBasis, setPayableAgingBasis] = useState('due');
 
   const receivableTotal = companyInvoices.reduce((s, inv) => s + Number(inv.balance || 0), 0);
   const receivableOverdue = companyInvoices
@@ -148,6 +201,9 @@ export default function DashboardPage() {
     .filter((b) => b.status === 'Overdue')
     .reduce((s, b) => s + Number(b.balanceDue || 0), 0);
   const payableCurrent = Math.max(0, payableTotal - payableOverdue);
+
+  const receivableAging = buildAging(companyInvoices, 'balance', receivableAgingBasis);
+  const payableAging = buildAging(companyBills, 'balanceDue', payableAgingBasis);
 
   const totalSales = companyInvoices.reduce((s, i) => s + Number(i.amount || 0), 0);
   const totalOutputTax = companyInvoices.reduce((s, i) => s + Number(i.taxAmount || 0), 0);
@@ -334,6 +390,7 @@ export default function DashboardPage() {
             }}
           >
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#262626' }}>Total Receivable</h2>
+            <AgingSelect value={receivableAgingBasis} onChange={setReceivableAgingBasis} label="Receivable aging basis" />
             <Link
               to="/invoices/create"
               style={{
@@ -385,6 +442,7 @@ export default function DashboardPage() {
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#262626' }}>{formatMoney(receivableOverdue)}</div>
               </div>
             </div>
+            <AgingRow buckets={receivableAging} formatMoney={formatMoney} />
           </div>
         </div>
 
@@ -400,6 +458,7 @@ export default function DashboardPage() {
             }}
           >
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#262626' }}>Total Payable</h2>
+            <AgingSelect value={payableAgingBasis} onChange={setPayableAgingBasis} label="Payable aging basis" />
             <Link
               to="/bills/create"
               style={{
@@ -451,6 +510,7 @@ export default function DashboardPage() {
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#262626' }}>{formatMoney(payableOverdue)}</div>
               </div>
             </div>
+            <AgingRow buckets={payableAging} formatMoney={formatMoney} />
           </div>
         </div>
       </div>
