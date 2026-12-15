@@ -164,6 +164,7 @@ export default function DashboardPage() {
 
   const [fiscalPeriod, setFiscalPeriod] = useState('Current fiscal year');
   const [showReceivableAging, setShowReceivableAging] = useState(false);
+  const [showPayableAging, setShowPayableAging] = useState(false);
 
   const receivableTotal = companyInvoices.reduce((s, inv) => s + Number(inv.balance || 0), 0);
   const receivableOverdue = companyInvoices
@@ -177,6 +178,7 @@ export default function DashboardPage() {
     .filter((b) => b.status === 'Overdue')
     .reduce((s, b) => s + Number(b.balanceDue || 0), 0);
   const payableCurrent = Math.max(0, payableTotal - payableOverdue);
+  const payableAging = buildOverdueAging(companyBills, 'balanceDue');
 
   const totalSales = companyInvoices.reduce((s, i) => s + Number(i.amount || 0), 0);
   const totalOutputTax = companyInvoices.reduce((s, i) => s + Number(i.taxAmount || 0), 0);
@@ -515,8 +517,47 @@ export default function DashboardPage() {
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#262626' }}>{formatMoney(payableCurrent)}</div>
               </div>
               <div style={{ borderLeft: '1px solid #F0F2F5', paddingLeft: 16 }}>
-                <div style={{ fontSize: 12.5, color: '#FF4D4F', fontWeight: 600 }}>Overdue</div>
+                <button
+                  type="button"
+                  onClick={() => setShowPayableAging((v) => !v)}
+                  aria-expanded={showPayableAging}
+                  aria-controls="payable-overdue-aging"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: 0,
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                    color: '#FF4D4F',
+                    fontWeight: 600,
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  Overdue
+                  <ChevronDown
+                    size={15}
+                    style={{ transition: 'transform 0.15s', transform: showPayableAging ? 'rotate(180deg)' : 'none' }}
+                  />
+                </button>
                 <div style={{ fontSize: 18, fontWeight: 700, color: '#262626' }}>{formatMoney(payableOverdue)}</div>
+                {showPayableAging && (
+                  <div id="payable-overdue-aging" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {payableAging.map((b) => (
+                      <div
+                        key={b.label}
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 13 }}
+                      >
+                        <span style={{ color: '#595959' }}>{b.label}</span>
+                        <span style={{ fontWeight: 700, color: b.amount > 0 ? '#262626' : '#8C8C8C' }}>
+                          {formatMoney(b.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
